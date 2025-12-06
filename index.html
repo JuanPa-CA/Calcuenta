@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calculadora de Costo de Envío</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            background-color: #f4f4f9;
+        }
+
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: white;
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+        }
+
+        h1 {
+            text-align: center;
+            color: #333;
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+
+        input[type="number"],
+        select {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+
+        .error-message {
+            color: red;
+            margin-bottom: 15px;
+            font-weight: bold;
+            display: none;
+        }
+
+        #resultado {
+            margin-top: 20px;
+            padding: 15px;
+            border: 2px solid #28a745;
+            background-color: #e2f7e7;
+            border-radius: 4px;
+            font-size: 1.2em;
+            font-weight: bold;
+            text-align: center;
+            display: none;
+        }
+
+        #imagen-envio {
+            text-align: center;
+            margin-bottom: 15px;
+            min-height: 100px;
+        }
+
+        #imagen-envio img {
+            max-width: 150px;
+            height: auto;
+            border-radius: 5px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+        }
+
+        button {
+            padding: 10px 20px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 1em;
+        }
+
+        button:hover {
+            background-color: #0056b3;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="container">
+        <h1>Costo de Envío Final</h1>
+
+        <div id="error-global" class="error-message"></div>
+
+        <div id="imagen-envio">
+        </div>
+
+        <div class="form-group" id="grupo-peso">
+            <label for="peso">Peso (kg):</label>
+            <input type="number" id="peso" step="0.01" min="0.01" placeholder="Ej: 2.5">
+        </div>
+
+        <div class="form-group" id="grupo-dinero" style="display: none;">
+            <label for="cantidadDinero">Cantidad de Dinero (COP):</label>
+            <input type="number" id="cantidadDinero" step="1000" min="1000" placeholder="Ej: 100000">
+        </div>
+
+        <div class="form-group">
+            <label for="tipoArticulo">Tipo de Artículo:</label>
+            <select id="tipoArticulo">
+                <option value="" disabled selected>-- Seleccione un tipo --</option>
+                <option value="paquetes" data-recargo="0.12">Paquetes (+12%)</option>
+                <option value="remesas" data-recargo="0.25">Remesas (+25%)</option>
+                <option value="sobres" data-recargo="0.07">Sobres (+7%)</option>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <input type="checkbox" id="seguro" value="0.06">
+            <label for="seguro" style="display: inline;">Seguro Todo Riesgo (+6% del Subtotal)</label>
+        </div>
+
+        <button onclick="calcularCostoTotal()">Calcular Costo Total</button>
+
+        <div id="resultado"></div>
+    </div>
+
+
+    <script>
+        //define los valores fijos que se usarán para calcular el envío: 5600 pesos por cada kilo (para sobres o paquetes). 10.000 pesos fijos por cada remesa, más un 1% del dinero enviado
+        const COSTO_POR_KG = 5600;
+        const COSTO_BASE_REMESA = 10000;
+        const PORCENTAJE_COSTO_DINERO = 0.01; // 1% del dinero enviado
+
+        //sirve para mostrar los valores en formato de pesos colombianos
+        const formatter = new Intl.NumberFormat('es-CO', {
+            style: 'currency',
+            currency: 'COP', 
+            minimumFractionDigits: 0, 
+            maximumFractionDigits: 0
+        });
+
+
+
+
+
+
+
+
+
+
+        // el script guarda accesos directos a los elementos del formulario HTML. Así, se pueden leer los valores que escribe el usuario o cambiar lo que se muestra en pantalla.
+        const pesoInput = document.getElementById('peso');
+        const cantidadDineroInput = document.getElementById('cantidadDinero');
+        const tipoArticuloSelect = document.getElementById('tipoArticulo');
+        const seguroCheckbox = document.getElementById('seguro');
+        const errorGlobal = document.getElementById('error-global');
+        const resultadoDiv = document.getElementById('resultado');
+        const imagenEnvioDiv = document.getElementById('imagen-envio');
+        const grupoPeso = document.getElementById('grupo-peso');
+        const grupoDinero = document.getElementById('grupo-dinero');
+
+
+       
+
+        //verifica que el usuario haya llenado los campos correctamente:
+        //Que haya seleccionado un tipo de artículo (paquete, sobre o remesa).
+        //Si elige paquete o sobre, valida que el peso sea un número positivo.
+        //Si elige remesa, valida que el monto sea un número positivo.
+        // Si encuentra un error, devuelve un mensaje.
+        // Si todo está bien, devuelve null.
+        function validarEntradas() {
+            const tipoArticulo = tipoArticuloSelect.value;
+
+            // Validación 1: Tipo de Artículo
+            if (tipoArticulo === '' || tipoArticuloSelect.selectedIndex === 0) {
+                return "📝 Debe seleccionar un tipo de artículo válido para el envío.";
+            }
+
+            // Validación 2: Peso para Paquetes/Sobres
+            if (tipoArticulo === 'paquetes' || tipoArticulo === 'sobres') {
+                const peso = parseFloat(pesoInput.value);
+                if (pesoInput.value.trim() === '' || isNaN(peso) || peso <= 0) {
+                    return "🚫 Por favor, ingrese un peso válido (número positivo mayor que cero) en kg.";
+                }
+            }
+
+            // Validación 3: Cantidad de Dinero para Remesas
+            if (tipoArticulo === 'remesas') {
+                const cantidadDinero = parseFloat(cantidadDineroInput.value);
+                if (cantidadDineroInput.value.trim() === '' || isNaN(cantidadDinero) || cantidadDinero <= 0) {
+                    return "💵 Por favor, ingrese una cantidad de dinero válida (número positivo mayor que cero).";
+                }
+            }
+
+            return null; // Todo válido
+        }
+
+
+
+
+
+
+
+
+
+
+
+
+//se activa cuando el usuario cambia el tipo de artículo.
+// Hace dos cosas:
+// Muestra/Oculta los campos correctos:
+// Si es remesa, se muestra el campo de dinero y se oculta el de peso.
+// Si es paquete/sobre, se muestra el campo de peso y se oculta el de dinero.
+// Cambia la imagen según el tipo de artículo elegido.
+        function mostrarImagenYCampo() {
+            const tipo = tipoArticuloSelect.value;
+            let htmlContent = '';
+
+            // Mostrar/Ocultar el campo de entrada
+            if (tipo === 'remesas') {
+                grupoPeso.style.display = 'none';
+                grupoDinero.style.display = 'block';
+            } else if (tipo === 'paquetes' || tipo === 'sobres') {
+                grupoPeso.style.display = 'block';
+                grupoDinero.style.display = 'none';
+            } else {
+                grupoPeso.style.display = 'block'; // Valor por defecto hasta que se seleccione algo
+                grupoDinero.style.display = 'none';
+            }
+
+            // Actualiza la imagen
+            if (tipo === 'paquetes') {
+                htmlContent = `<img src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT1QOAQqDlZbjqhPNEbW5DTcyUGyscdLil9ig&s" alt="Paquete">`;
+            } else if (tipo === 'remesas') {
+                htmlContent = `<img src="https://th.bing.com/th/id/OIP.JNATffHjiQx-rmCWlXXhoAHaFj?w=260&h=195&c=7&r=0&o=7&cb=12&pid=1.7&rm=3" alt="Remesa">`;
+            } else if (tipo === 'sobres') {
+                htmlContent = `<img src="data:image/webp;base64,UklGRroFAABXRUJQVlA4IK4FAADwKQCdASorAbQAPp1OokwlpKMlJjS4wLATiWlu/HvvHhmepD6H+Nv93oZXKvOIm6fhOlvhkjOWiK4XZncb+37yLuKRVUWqAoCD9iv6zPiUv9fD2mlCFJvdbt3v0dw9TXVUazK4yVmZ3G5rJeuMn/cVvb9MfHgWr4+GT+pJ6M7mtKZnBXy6V/q0V8kf1WpUDOJghnFvg/+jQirrYj+JIeQ2335qi5nv3MA/w1eKRtjr3g3Ah6K2coXSMUvg1eRkfJvZu0ozxN3f1xjVi70tctgwP4B8Mi58E5QXzTeBOx3QUFM6rD0WtIENPJ3gDmdQr5jygDBfYFyf/fKdsPV6oisqyQ3HOSzZIuYAB06OprNsoFiknnIZb+9pO/9oKL/fCw1ZnxJMQToPkkAVzNVezcYf8e8f9kodPiUwAEkJDjk0FDkGH67j08wwuN/cOy8BAuqO0p7sMnfiAAD++NwiAvMyApOVVlgep71NmQO/yjwKnhQQwDAiqiEvuhMNy5RMalvhnStIfnoyRhoLkkJ35/4P9wmL9El2P9vZ/oH4isDzQT4QANzK1loq8ynxoKHHTlTkkSEHf1/HszpUdg4jTQnReU2KKepnDRHrbihWpquJ3oezjJAoPqqtreYsx6j4TmbtfhNU41IDtxgBGCKqwJowPL4siV83L4h4zEiHD6ZvwYg6+tq+lur2hbQfmErnXCChCUohiASZFBrYL0uZHeThIeulGPbvo4vlkRhWPxPPt4CsxYqOzDFM96P+OhL+0C2qfTVw34Soi94TeZf7zKnZ/oatIq9RQWU31l1lr5oMw937uTbnBjIeJuzgmehKvQjc6ISVxixR3xQtJ9A7hQtTgFdYRSajCmgU9e66Y1ERsFyjrndAr+DvPBeYxqmhvlzBfcPcOMCraIdz9M638pO0TEK41Ey7Gw2DnoWy5Xi4OS52psVnphzlvTXUlz1qv8AAGJDMyvo8GVdN/rtgbrZc0+2CgP9oNtAfn8cgmJfpJKuBBUw+CXr5XS/EmlXt1XrEkQU0Ef/enpC718Y0NTuSfrhwHfT1d10GSwu7b8bwtTz9PRtJqZk39oTOFUyE42zylOLSgdYo/2kehhxo/wjNd5NPUd/shflYnu6NSIig2Dk4Rlendm9wYSHV54jgWoYd5V8zPpt9Bl1Dqrr3OKiGB2pIUXtP9/G6HM24j0faMvMmvRyerVnn9ztlPXZ5VQ2a4k+3D5nE2EBEUeJA9Kdv8lCp/a02OYeME5zPcyrN4R1Xs4p8vI+GTdUbqK+aglStK1krYCIBFTqeVL9v5byiJhfvuqBLlDYdY7S8304ceM5AVOg838Gu+/fnl/7dfXC14FuISTB7CPa5XU30MlPUuQbk/poV0D/4UBeMzJtFDvh9EQuNjFBQ+e+wU5v9sPhSk8+1/y6ALroQrwOZ/gl9B2NSWYNtq1KcxfUNDu5taYrMe7Btxt9Cy5Wwrg7vG0yAhJpIh9pHGLhUFjwnAkPRIYiHBVW6z3ovVuDuRqw7E7BqS+ZmEP4sElGRYD5m2FPyBXb3zGx/uWVWP+6s3mrT3LoAsMSx0maEF7BLsBExyB4qrWZqqL9uGG6vhCMspJ0XipCOonlyzLV4c4U9KoI1J7ByvtZPy0c3iblksMRQHPivd6PAXQVeoU64difztzexn1ncQJ0YolSNTLGxBgv/fPS9ju506FVyUAnkOGFsKpr1/Eke+H0J7c+gIbwUmt6efQvRhO2/LH9lIiHn069a3aT8X+qpdoo3abDakFkYe4brXrKGaFplPVsrj6y3Boqvq4hi9pxK0jrIafe+9MlcsYKlcAqQv8xKhk8uCW09BaVX6mYAYRcpVeGLFg7wNXMPE8wp+az9wtJV+5r3SXj9Xapq/UoBsNO0cFt4apC7rzF48OkvL0DV8XL0CQtvys3mvL4Swiw1B4AAAAAAAA==" alt="Sobre">`;
+            } else {
+                // Si no hay selección, o el valor es inválido, no hacemos nada
+                htmlContent = '';
+            }
+
+            imagenEnvioDiv.innerHTML = htmlContent;
+        }
+
+       
+    
+
+
+
+
+
+
+//calcula cuánto cuesta el envío.
+// Oculta resultados y mensajes de error anteriores.
+// Llama a validarEntradas() para asegurarse de que todo esté correcto.
+// Si hay error, muestra el mensaje y detiene el cálculo.
+// Toma los datos necesarios:
+// Tipo de artículo.
+// Recargo (porcentaje adicional del tipo).
+// Si tiene seguro o no.
+// Calcula el subtotal:
+// Si es remesa: subtotal = 10.000 + (1% del dinero enviado).
+// Si es paquete o sobre: subtotal = peso × 5600.
+// Aplica el recargo según el tipo de artículo.
+// Si el usuario marcó seguro, agrega un 6% adicional sobre el subtotal.
+// Suma todo para obtener el costo final total.
+// Muestra el resultado formateado (en pesos) en pantalla.
+        function calcularCostoTotal() {
+            // 1. Ocultar resultados y errores anteriores
+            errorGlobal.style.display = 'none';
+            resultadoDiv.style.display = 'none';
+
+            // 2. Ejecutar validación
+            const error = validarEntradas();
+            if (error) {
+                errorGlobal.textContent = error;
+                errorGlobal.style.display = 'block';
+                return; // Detener el cálculo
+            }
+
+            // --- Recolección de Datos Válidos ---
+            const tipoArticulo = tipoArticuloSelect.options[tipoArticuloSelect.selectedIndex];
+            const recargoTipo = parseFloat(tipoArticulo.dataset.recargo);
+            const tieneSeguro = seguroCheckbox.checked;
+            const tipo = tipoArticuloSelect.value;
+
+            // --- 3. Cálculos de Costo ---
+            let subtotal = 0;
+            let detallesCostoBase = "";
+
+            if (tipo === 'remesas') {
+                const cantidadDinero = parseFloat(cantidadDineroInput.value);
+                // Subtotal para Remesas: Costo Fijo + 1% del Dinero
+                subtotal = COSTO_BASE_REMESA + (cantidadDinero * PORCENTAJE_COSTO_DINERO);
+                detallesCostoBase = `Costo Base (${formatter.format(COSTO_BASE_REMESA)} Fijo + 1% de ${formatter.format(cantidadDinero)}): ${formatter.format(subtotal)}`;
+                
+            } else { // Paquetes o Sobres
+                const peso = parseFloat(pesoInput.value);
+                // Subtotal para Paquetes/Sobres: Peso x Costo por Kg
+                subtotal = peso * COSTO_POR_KG;
+                detallesCostoBase = `Costo Base (${peso}kg x ${formatter.format(COSTO_POR_KG)}): ${formatter.format(subtotal)}`;
+            }
+            
+            // Cargo por Tipo (sobre el Subtotal)
+            let cargoTipoMonto = subtotal * recargoTipo;
+
+            // Subtotal con Cargo por Tipo
+            let costoParcial = subtotal + cargoTipoMonto;
+
+            // Cargo por Seguro (6% sobre el Subtotal original)
+            let cargoSeguroMonto = 0;
+            if (tieneSeguro) {
+                cargoSeguroMonto = subtotal * 0.06;
+            }
+
+            // Costo Total Final
+            let costoTotalFinal = costoParcial + cargoSeguroMonto;
+
+            // --- 4. Visualización de Resultados ---
+
+            // Formatear el resultado a moneda
+            const costoFinalFormateado = formatter.format(costoTotalFinal);
+
+            resultadoDiv.innerHTML = `
+        <strong>✔️ Costo Total Final: ${costoFinalFormateado}</strong>
+        <hr style="border-color: #8ce8a7;">
+        <small>${detallesCostoBase}</small><br>
+        <small>+ Recargo por Tipo (${(recargoTipo * 100).toFixed(0)}%): ${formatter.format(cargoTipoMonto)}</small><br>
+        <small>+ Costo Seguro Todo Riesgo (6% del Subtotal): ${formatter.format(cargoSeguroMonto)}</small>
+    `;
+            resultadoDiv.style.display = 'block';
+        }
+
+        // Cada vez que el usuario cambia el tipo de envío, esta línea actualiza la interfaz
+        tipoArticuloSelect.addEventListener('change', mostrarImagenYCampo);
+        
+        // el formulario se ajusta automáticamente al cargar la página, incluso si ya hay un valor seleccionado.
+        // mostrarImagenYCampo(); 
+    </script>
+</body>
+
+</html>
